@@ -56,10 +56,14 @@ class SecurityRegressionTest extends TestCase
     {
         $student = $this->createUser('mahasiswa');
         $hr = $this->createUser('hr');
+        $job = $this->createJob($this->createCompany($hr), 'Lowongan HR Rahasia '.$hr->id);
+        $auditAction = 'admin.audit.private.'.$hr->id;
+        AuditLogger::log($auditAction, userId: $hr->id);
 
         $this->actingAs($student)->get(route('admin.mitra.index'))->assertForbidden();
-        $this->get(route('hr.lowongan.index'))->assertForbidden();
-        $this->actingAs($hr)->get(route('admin.audit.index'))->assertForbidden();
+        $this->get('/hr/lowongan')->assertForbidden()->assertDontSee($job->title);
+        $this->actingAs($hr)->get('/admin/audit')->assertForbidden()->assertDontSee($auditAction);
+        $this->get(route('admin.audit.index'))->assertForbidden();
     }
 
     public function test_weak_registration_passwords_are_rejected(): void
@@ -188,9 +192,11 @@ class SecurityRegressionTest extends TestCase
 
         $this->actingAs($student)
             ->post(route('mahasiswa.cv.store'), [
-                'cv' => UploadedFile::fake()->create('oversized.pdf', 5121, 'application/pdf'),
+                'cv' => UploadedFile::fake()->createWithContent('cv-lebih1.pdf', $this->pdfContent(5242881)),
             ])
-            ->assertSessionHasErrors('cv');
+            ->assertSessionHasErrors([
+                'cv' => 'Ukuran CV melebihi 5 MB.',
+            ]);
 
         $this->assertDatabaseMissing('cvs', ['user_id' => $student->id]);
     }
@@ -366,5 +372,13 @@ class SecurityRegressionTest extends TestCase
             'deadline' => now()->addDays(30)->toDateString(),
             'status' => 'published',
         ]);
+    }
+
+    private function pdfContent(int $size): string
+    {
+        $header = "%PDF-1.4\n";
+        $footer = "\n%%EOF\n";
+
+        return $header.str_repeat('x', $size - strlen($header) - strlen($footer)).$footer;
     }
 }
